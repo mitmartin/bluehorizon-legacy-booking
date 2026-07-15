@@ -41,7 +41,8 @@ jobs:
     env:
       TARGET_FRAMEWORK: ${{ inputs.target_framework }}
       PR_BRANCH: ${{ inputs.pr_branch }}
-      DEST: src/BlueHorizon.BookingApi
+      # The legacy project is modernized IN PLACE at this path.
+      LEGACY_DIR: src/BlueHorizon.LegacyBooking
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # Optional: set this repo secret to a Copilot-capable token to let tier 2 run for real.
       COPILOT_TOKEN: ${{ secrets.COPILOT_TOKEN }}
@@ -89,41 +90,48 @@ jobs:
         run: |
           npm install -g @github/copilot
           copilot --version
-          $prompt = "Modernize the ASP.NET .NET Framework 4.8 service in src/BlueHorizon.LegacyBooking to an ASP.NET Core $env:TARGET_FRAMEWORK Web API under $env:DEST, preserving the sailings and bookings endpoints. Use DI, async, System.Text.Json, appsettings.json, and a Dockerfile. Do not deploy."
+          $prompt = "Modernize the ASP.NET .NET Framework 4.8 service in src/BlueHorizon.LegacyBooking IN PLACE to an ASP.NET Core $env:TARGET_FRAMEWORK Web API, preserving the sailings and bookings endpoints. Retarget the csproj, delete framework-only files (packages.config, Global.asax, Web.config, App_Start, Properties/AssemblyInfo), and refactor the controllers/repository/models to DI + async + System.Text.Json + appsettings.json + a Dockerfile. Do not deploy."
           copilot -p $prompt --allow-all-tools --no-color
 
-      # ---- Tier 3: always apply the curated, validated reference modernization ----
-      - name: Apply reference modernization (build-validated)
+      # ---- Tier 3: always apply the curated, validated reference modernization IN PLACE ----
+      - name: Apply reference modernization (build-validated, in place)
         shell: pwsh
         run: |
           $ref = ".github/modernize/modern-reference"
-          $dest = $env:DEST
-          if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
-          New-Item -ItemType Directory -Force $dest | Out-Null
+          $legacy = $env:LEGACY_DIR
 
+          # 1) Delete the framework-only files that the modernization removes.
+          Get-Content "$ref/_delete-on-modernize.txt" |
+            Where-Object { $_ -and -not $_.StartsWith('#') } |
+            ForEach-Object {
+              $p = Join-Path $legacy $_.Trim()
+              if (Test-Path $p) { Remove-Item -Recurse -Force $p; Write-Host "deleted $($_.Trim())" }
+            }
+
+          # 2) Overlay the modernized files onto the SAME paths (overwrites source, adds new).
           $refRoot = (Resolve-Path $ref).Path
           Get-ChildItem $ref -Recurse -File |
-            Where-Object { $_.Name -ne "MIGRATION-NOTES.md" -and $_.FullName -notmatch '\\(obj|bin)\\' } |
+            Where-Object { $_.Name -notin @("MIGRATION-NOTES.md", "_delete-on-modernize.txt") -and $_.FullName -notmatch '\\(obj|bin)\\' } |
             ForEach-Object {
               $rel = $_.FullName.Substring($refRoot.Length + 1)
-              $target = Join-Path $dest $rel
+              $target = Join-Path $legacy $rel
               New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
               Copy-Item $_.FullName $target -Force
             }
 
-          # Surface the migration notes at the repo root so they lead the PR.
+          # 3) Surface the migration notes at the repo root so they lead the PR.
           Copy-Item "$ref/MIGRATION-NOTES.md" "MIGRATION-NOTES.md" -Force
 
-          Write-Host "Modernized project written to $dest :"
-          Get-ChildItem $dest -Recurse -File | ForEach-Object { $_.FullName }
+          Write-Host "Modernized project ($legacy):"
+          Get-ChildItem $legacy -Recurse -File | ForEach-Object { $_.FullName }
 
-      - name: Validate the modern project builds
+      - name: Validate the modernized project builds on .NET 9
         shell: pwsh
         run: |
-          $csproj = Get-ChildItem "$env:DEST" -Filter *.csproj -Recurse | Select-Object -First 1
-          if (-not $csproj) { throw "No modern .csproj found under $env:DEST." }
-          dotnet restore $csproj.FullName
-          dotnet build $csproj.FullName --configuration Release --no-restore
+          $csproj = Join-Path $env:LEGACY_DIR "BlueHorizon.LegacyBooking.csproj"
+          if (-not (Test-Path $csproj)) { throw "Modernized csproj not found at $csproj." }
+          dotnet restore $csproj
+          dotnet build $csproj --configuration Release --no-restore
 
       - name: Commit modernization
         shell: pwsh

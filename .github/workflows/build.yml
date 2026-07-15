@@ -3,8 +3,9 @@ name: Build legacy .NET Framework service
 on:
   push:
     branches: [ main ]
-  pull_request:
-    branches: [ main ]
+  # Runs on main only. The modernization PR retargets this project to .NET 9,
+  # which the "Modernize with GitHub Copilot" workflow validates on its own;
+  # this legacy Framework build intentionally does not run on that PR branch.
 
 permissions:
   contents: read

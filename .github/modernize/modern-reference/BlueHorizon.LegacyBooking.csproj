@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- MODERNIZED: SDK-style project targeting .NET 9 replaces the .NET Framework 4.8
+       non-SDK csproj. All the old <Reference> HintPaths and the WebApplication.targets
+       import are gone; NuGet packages come in via <PackageReference> instead of
+       packages.config. .cs files are globbed automatically. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <RootNamespace>BlueHorizon.LegacyBooking</RootNamespace>
+    <AssemblyName>BlueHorizon.LegacyBooking</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Newtonsoft.Json is dropped (replaced by System.Text.Json in the framework).
+         System.Data.SqlClient is replaced by the modern Microsoft.Data.SqlClient. -->
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="5.2.2" />
+  </ItemGroup>
+
+</Project>

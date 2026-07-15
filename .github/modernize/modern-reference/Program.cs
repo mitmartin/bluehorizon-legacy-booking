@@ -1,13 +1,15 @@
-using BlueHorizon.BookingApi.Data;
+using BlueHorizon.LegacyBooking.Data;
 
+// MODERNIZED: minimal hosting replaces Global.asax (WebApiApplication / Application_Start)
+// and App_Start/WebApiConfig.cs. DI, JSON options, and routing are configured here.
 var builder = WebApplication.CreateBuilder(args);
 
-// Modernized: ASP.NET Core minimal hosting + built-in DI replaces Global.asax + WebApiConfig.
 builder.Services.AddControllers();
-builder.Services.AddSingleton<IBookingRepository, BookingRepository>();
+builder.Services.AddSingleton<IBookingRepository, LegacyBookingRepository>();
 builder.Services.AddEndpointsApiExplorer();
 
-// System.Text.Json (camelCase, UTC) replaces Newtonsoft.Json + CamelCasePropertyNamesContractResolver.
+// System.Text.Json (camelCase, UTC) replaces Newtonsoft.Json +
+// CamelCasePropertyNamesContractResolver that used to live in WebApiConfig.
 builder.Services.ConfigureHttpJsonOptions(options =>
 {
     options.SerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
@@ -15,10 +17,7 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 
 var app = builder.Build();
 
-app.MapGet("/health", () => Results.Ok(new { status = "ok", service = "bluehorizon-booking-api" }));
+app.MapGet("/health", () => Results.Ok(new { status = "ok", service = "bluehorizon-booking" }));
 app.MapControllers();
 
 app.Run();
-
-// Exposed for potential integration tests.
-public partial class Program { }

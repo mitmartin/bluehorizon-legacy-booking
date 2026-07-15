@@ -1,0 +1,10 @@
+# Framework-only files removed during modernization (relative to src/BlueHorizon.LegacyBooking).
+# The workflow deletes each of these before overlaying the modernized files.
+packages.config
+Global.asax
+Global.asax.cs
+Web.config
+Web.Debug.config
+Web.Release.config
+App_Start
+Properties
