@@ -50,6 +50,10 @@ jobs:
     env:
       TARGET_FRAMEWORK: ${{ inputs.target_framework }}
       LEGACY_DIR: src/BlueHorizon.LegacyBooking
+      # Boolean flag (NOT the token) so steps can gate on "is a Copilot token configured?"
+      # without the token itself leaving the single step that needs it, and without using
+      # the secrets context in an `if:` (which Actions disallows).
+      HAS_COPILOT_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN != '' }}
 
     steps:
       - name: Checkout (no persisted credentials)
@@ -76,7 +80,7 @@ jobs:
       # cannot call the GitHub API. --allow-all keeps shell/file tools available.
       - name: Copilot CLI modernization (real agent)
         id: copilot
-        if: ${{ secrets.COPILOT_GITHUB_TOKEN != '' }}
+        if: ${{ env.HAS_COPILOT_TOKEN == 'true' }}
         continue-on-error: true
         shell: pwsh
         env:
@@ -97,7 +101,7 @@ jobs:
 
       - name: Verify agent result builds
         id: verify
-        if: ${{ secrets.COPILOT_GITHUB_TOKEN != '' && steps.copilot.outcome == 'success' }}
+        if: ${{ env.HAS_COPILOT_TOKEN == 'true' && steps.copilot.outcome == 'success' }}
         continue-on-error: true
         shell: pwsh
         run: |
