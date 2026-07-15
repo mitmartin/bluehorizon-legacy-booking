@@ -1,27 +1,33 @@
 using BlueHorizon.LegacyBooking.Data;
 using BlueHorizon.LegacyBooking.Models;
+using Microsoft.AspNetCore.Mvc;
 using System;
-using System.Collections.Generic;
-using System.Web.Http;
+using System.Threading.Tasks;
 
 namespace BlueHorizon.LegacyBooking.Controllers
 {
-    public class BookingsController : ApiController
+    [ApiController]
+    [Route("api/bookings")]
+    public class BookingsController : ControllerBase
     {
-        private readonly LegacyBookingRepository _repository = new LegacyBookingRepository();
+        private readonly IBookingRepository _repository;
 
-        [HttpGet]
-        [Route("api/bookings")]
-        public IEnumerable<Booking> Get()
+        public BookingsController(IBookingRepository repository)
         {
-            return _repository.GetBookings();
+            _repository = repository;
         }
 
         [HttpGet]
-        [Route("api/bookings/{confirmationNumber}")]
-        public IHttpActionResult Get(string confirmationNumber)
+        public async Task<IActionResult> Get()
         {
-            var booking = _repository.GetBooking(confirmationNumber);
+            var bookings = await _repository.GetBookingsAsync();
+            return Ok(bookings);
+        }
+
+        [HttpGet("{confirmationNumber}")]
+        public async Task<IActionResult> Get(string confirmationNumber)
+        {
+            var booking = await _repository.GetBookingAsync(confirmationNumber);
             if (booking == null)
             {
                 return NotFound();
@@ -31,8 +37,7 @@ namespace BlueHorizon.LegacyBooking.Controllers
         }
 
         [HttpPost]
-        [Route("api/bookings")]
-        public IHttpActionResult Post(BookingRequest request)
+        public async Task<IActionResult> Post([FromBody] BookingRequest request)
         {
             if (request == null || string.IsNullOrWhiteSpace(request.SailingCode) || request.Guests < 1)
             {
@@ -41,7 +46,7 @@ namespace BlueHorizon.LegacyBooking.Controllers
 
             try
             {
-                var booking = _repository.CreateBooking(request);
+                var booking = await _repository.CreateBookingAsync(request);
                 return Created("/api/bookings/" + booking.ConfirmationNumber, booking);
             }
             catch (InvalidOperationException ex)

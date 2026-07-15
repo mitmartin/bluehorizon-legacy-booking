@@ -1,14 +1,15 @@
 using BlueHorizon.LegacyBooking.Models;
+using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Configuration;
 using System;
 using System.Collections.Generic;
-using System.Configuration;
 using System.Data;
-using System.Data.SqlClient;
 using System.Linq;
+using System.Threading.Tasks;
 
 namespace BlueHorizon.LegacyBooking.Data
 {
-    public class LegacyBookingRepository
+    public class LegacyBookingRepository : IBookingRepository
     {
         private static readonly object SyncRoot = new object();
         private static readonly List<Sailing> Sailings = new List<Sailing>
@@ -24,34 +25,41 @@ namespace BlueHorizon.LegacyBooking.Data
             new Booking { ConfirmationNumber = "BHZ10002", SailingCode = "BH-CAR-2026-08", GuestName = "Jordan Lee", Guests = 4, CabinClass = "Ocean View", Total = 5596m, Status = "Deposit Due", CreatedUtc = DateTime.UtcNow.AddDays(-3) }
         };
 
-        public IEnumerable<Sailing> GetSailings()
+        private readonly IConfiguration _configuration;
+
+        public LegacyBookingRepository(IConfiguration configuration)
         {
-            TryOpenConfiguredDatabase();
+            _configuration = configuration;
+        }
+
+        public async Task<IEnumerable<Sailing>> GetSailingsAsync()
+        {
+            await TryOpenConfiguredDatabaseAsync();
             return Sailings.OrderBy(s => s.DepartureDate).ToList();
         }
 
-        public Sailing GetSailing(string code)
+        public async Task<Sailing> GetSailingAsync(string code)
         {
-            TryOpenConfiguredDatabase();
+            await TryOpenConfiguredDatabaseAsync();
             return Sailings.FirstOrDefault(s => s.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
         }
 
-        public IEnumerable<Booking> GetBookings()
+        public async Task<IEnumerable<Booking>> GetBookingsAsync()
         {
-            TryOpenConfiguredDatabase();
+            await TryOpenConfiguredDatabaseAsync();
             return Bookings.OrderByDescending(b => b.CreatedUtc).ToList();
         }
 
-        public Booking GetBooking(string confirmationNumber)
+        public async Task<Booking> GetBookingAsync(string confirmationNumber)
         {
-            TryOpenConfiguredDatabase();
+            await TryOpenConfiguredDatabaseAsync();
             return Bookings.FirstOrDefault(b => b.ConfirmationNumber.Equals(confirmationNumber, StringComparison.OrdinalIgnoreCase));
         }
 
-        public Booking CreateBooking(BookingRequest request)
+        public async Task<Booking> CreateBookingAsync(BookingRequest request)
         {
-            TryOpenConfiguredDatabase();
-            var sailing = GetSailing(request.SailingCode);
+            await TryOpenConfiguredDatabaseAsync();
+            var sailing = await GetSailingAsync(request.SailingCode);
             if (sailing == null)
             {
                 throw new InvalidOperationException("The requested sailing does not exist.");
@@ -82,21 +90,23 @@ namespace BlueHorizon.LegacyBooking.Data
             }
         }
 
-        private static void TryOpenConfiguredDatabase()
+        private async Task TryOpenConfiguredDatabaseAsync()
         {
-            var mode = ConfigurationManager.AppSettings["DataMode"];
+            var mode = _configuration["DataMode"];
             if (!string.Equals(mode, "SqlServer", StringComparison.OrdinalIgnoreCase))
             {
                 return;
             }
 
-            var connectionString = ConfigurationManager.ConnectionStrings["BookingDatabase"].ConnectionString;
+            var connectionString = _configuration.GetConnectionString("BookingDatabase")
+                ?? _configuration["BookingDatabase"];
+
             using (var connection = new SqlConnection(connectionString))
             using (var command = new SqlCommand("SELECT 1", connection))
             {
                 command.CommandType = CommandType.Text;
-                connection.Open();
-                command.ExecuteScalar();
+                await connection.OpenAsync();
+                await command.ExecuteScalarAsync();
             }
         }
     }
