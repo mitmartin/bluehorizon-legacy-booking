@@ -41,29 +41,43 @@ The demo modernization issue tracks the target state:
 
 ### `modernize.yml` — run Copilot headlessly and open a PR
 
-`modernize.yml` is manually triggered with `workflow_dispatch`. It demonstrates the current best-feasible app modernization pipeline:
+`modernize.yml` is manually triggered with `workflow_dispatch`. It modernizes the legacy project **in place** (retargets the `.csproj`, deletes framework-only files, refactors controllers/repository/models) so the PR is a real transformation diff. It runs in tiers, highest fidelity first:
 
 1. Create a modernization branch.
-2. Try the public-preview **Modernize CLI** (`modernize assess`, `modernize plan create`, `modernize plan execute`) in headless mode.
-3. If the preview CLI is unavailable or cannot authenticate unattended, install and run the **GitHub Copilot CLI fallback** non-interactively with `copilot -p "..." --allow-all --no-ask-user`.
-4. If both agent paths fail, create a deterministic modernization scaffold/report so a live demo still produces a visible PR.
-5. Validate any generated modern project with `dotnet restore` and `dotnet build`.
-6. Commit generated changes and open or update a pull request.
+2. (best effort) Try the public-preview **Modernize CLI** assessment.
+3. **The real agent:** if the `COPILOT_GITHUB_TOKEN` secret is set, install and run the **GitHub Copilot CLI headlessly** (`copilot -p "<modernization prompt>" --allow-all --disable-builtin-mcps`). It edits the code in place.
+4. **Gate:** the agent's result is used only if it produces a **buildable `net9.0` project** (`dotnet build` succeeds).
+5. **Fallback:** if no token is set or the agent's output doesn't build, apply a curated, build-validated **reference modernization** in place.
+6. Validate the final project with `dotnet build`, commit, and open/update the PR (the PR body states which path produced it).
 
-The fallback is intentional: the Modernize CLI is public preview, and headless authentication can vary by tenant/runner. The pipeline is therefore reliable for demos while still showing the real Modernize CLI path first.
+This way, with a token the PR is genuinely produced by Copilot in CI; without one, the demo still yields a complete, compiling PR.
+
+## Make the modernization *actually run* (real Copilot in CI)
+
+By default the pipeline falls back to the curated reference. To have the **GitHub Copilot CLI do the modernization for real**, give the runner a Copilot-entitled token:
+
+1. **Create a fine-grained PAT** on a Copilot-licensed account (e.g. `mitmartin`):
+   GitHub → **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
+   - **Resource owner:** your account. **Repository access:** this repo is enough (or "All repositories").
+   - **Permissions → Account permissions → "Copilot Requests" → Access: Read-only.** *(This is the permission the Copilot CLI requires. Classic `ghp_` tokens are NOT supported — must be a fine-grained `github_pat_…` token.)*
+   - *(Optional)* Repository permissions → **Contents: Read** and **Pull requests: Read**, if you want the agent's built-in GitHub tools to read the repo. Not required for the modernization itself (git push + PR use the Actions token).
+2. **Add it as a repo secret** named exactly **`COPILOT_GITHUB_TOKEN`**:
+   Repo → **Settings → Secrets and variables → Actions → New repository secret**. Never commit the token.
+3. **Run the workflow.** Tier 3 (the agent) will run; if its output builds, that's what lands in the PR (the PR body confirms "produced by the GitHub Copilot CLI").
+
+> The Copilot CLI checks `COPILOT_GITHUB_TOKEN` → `GH_TOKEN` → `GITHUB_TOKEN` in order. The Actions `GITHUB_TOKEN` has no Copilot seat, which is why a dedicated `COPILOT_GITHUB_TOKEN` (highest precedence) is required.
 
 ## Required repository settings and secrets
 
 Minimum settings:
 
 - Actions enabled.
-- Workflow permissions set to **Read and write permissions** or this workflow's `contents: write` and `pull-requests: write` permissions honored for `GITHUB_TOKEN`.
+- Workflow permissions set to **Read and write permissions** (or honor this workflow's `contents: write` / `pull-requests: write`).
 - Allow GitHub Actions to create and approve pull requests if your organization requires it.
 
-Optional secrets:
+Secrets:
 
-- `COPILOT_TOKEN`: only if your organization supports a Copilot-capable token for headless GitHub Copilot CLI authentication in Actions. Do not hardcode this value.
-- Any Modernize CLI/GitHub authentication your tenant requires for public-preview agent execution. The workflow uses `GITHUB_TOKEN` for GitHub operations, but Copilot/Modernize entitlements may require additional configuration.
+- **`COPILOT_GITHUB_TOKEN`** *(optional but recommended)*: a fine-grained PAT with the **Copilot Requests** permission. Present → the real Copilot agent runs; absent → the curated reference fallback is used. See "Make the modernization actually run" above.
 
 ## Presenter demo script
 

@@ -3,15 +3,18 @@ name: Modernize with GitHub Copilot
 # Demo pipeline: modernize the legacy .NET Framework booking service to .NET 9
 # and open a pull request — headlessly, in CI.
 #
-# It runs in tiers so it is BOTH authentic and demo-reliable:
-#   1. (best effort) Try the public-preview GitHub Copilot app-modernization "Modernize CLI"
-#      to assess the app. Continues on failure — the preview CLI may not install unattended.
-#   2. (best effort) Try the GitHub Copilot CLI headlessly, if a COPILOT_TOKEN secret is set.
-#   3. (always) Apply a curated, build-validated reference modernization of the real
-#      Bookings/Sailings service so the demo ALWAYS produces a complete, compiling PR.
+# Tiers (highest fidelity first; each is validated by a real `dotnet build`):
+#   1. (best effort) public-preview "Modernize CLI" assessment. Continues on failure.
+#   2. THE REAL AGENT: GitHub Copilot CLI runs headlessly and modernizes the code in place.
+#      Runs only when the COPILOT_GITHUB_TOKEN secret is set (a fine-grained PAT with the
+#      "Copilot Requests" permission — see README "Make the modernization actually run").
+#      Its result is used ONLY if it produces a buildable net9.0 project.
+#   3. (fallback) A curated, build-validated reference modernization, applied in place, so the
+#      demo still yields a complete, compiling PR when no token is set or the agent's output
+#      doesn't build.
 #
 # The reference in .github/modernize/modern-reference/ is a genuine ASP.NET Core .NET 9
-# port of the actual service (see its MIGRATION-NOTES.md), validated with `dotnet build`.
+# in-place port of the real Bookings/Sailings service (see its MIGRATION-NOTES.md).
 
 on:
   workflow_dispatch:
@@ -43,9 +46,13 @@ jobs:
       PR_BRANCH: ${{ inputs.pr_branch }}
       # The legacy project is modernized IN PLACE at this path.
       LEGACY_DIR: src/BlueHorizon.LegacyBooking
+      # Used by git push + gh pr create (repo-scoped Actions token).
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      # Optional: set this repo secret to a Copilot-capable token to let tier 2 run for real.
-      COPILOT_TOKEN: ${{ secrets.COPILOT_TOKEN }}
+      # THE REAL AGENT'S AUTH. Highest-precedence var the Copilot CLI checks
+      # (COPILOT_GITHUB_TOKEN > GH_TOKEN > GITHUB_TOKEN). Set this repo secret to a
+      # fine-grained PAT with the "Copilot Requests" permission from a Copilot-licensed
+      # account. If empty, Tier 2 is skipped and the reference fallback is used.
+      COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
 
     steps:
       - name: Checkout
@@ -81,22 +88,58 @@ jobs:
           if (-not $modernize) { throw "Modernize CLI not on PATH." }
           modernize assess --source . --format markdown --output-path .github\modernize\assessment --no-tty
 
-      # ---- Tier 2: best-effort GitHub Copilot CLI (only if a token is configured) ----
-      - name: (Best effort) GitHub Copilot CLI modernization
-        id: copilot_cli
-        if: ${{ env.COPILOT_TOKEN != '' }}
+      # ---- Tier 2: THE REAL AGENT — GitHub Copilot CLI modernizes the code in place ----
+      - name: Copilot CLI modernization (real agent)
+        id: copilot
+        if: ${{ env.COPILOT_GITHUB_TOKEN != '' }}
         continue-on-error: true
         shell: pwsh
         run: |
           npm install -g @github/copilot
           copilot --version
-          $prompt = "Modernize the ASP.NET .NET Framework 4.8 service in src/BlueHorizon.LegacyBooking IN PLACE to an ASP.NET Core $env:TARGET_FRAMEWORK Web API, preserving the sailings and bookings endpoints. Retarget the csproj, delete framework-only files (packages.config, Global.asax, Web.config, App_Start, Properties/AssemblyInfo), and refactor the controllers/repository/models to DI + async + System.Text.Json + appsettings.json + a Dockerfile. Do not deploy."
-          copilot -p $prompt --allow-all-tools --no-color
+          $prompt = @"
+          Modernize the ASP.NET .NET Framework 4.8 Web API in $env:LEGACY_DIR IN PLACE to an SDK-style ASP.NET Core project targeting $env:TARGET_FRAMEWORK. Preserve the existing sailings and bookings endpoints and behavior.
+          - Retarget the .csproj to Microsoft.NET.Sdk.Web / $env:TARGET_FRAMEWORK; remove old <Reference> HintPaths and the WebApplication.targets import.
+          - DELETE the framework-only files: packages.config, Global.asax, Global.asax.cs, Web.config, Web.Debug.config, Web.Release.config, App_Start/WebApiConfig.cs, Properties/AssemblyInfo.cs.
+          - Add Program.cs (minimal hosting + DI). Convert controllers to ControllerBase + [ApiController] + attribute routing, constructor-injected repository, async actions.
+          - Make the repository async behind an IBookingRepository interface; use Microsoft.Data.SqlClient; read DataMode/BookingDatabase from IConfiguration. Replace Newtonsoft.Json with System.Text.Json (camelCase).
+          - Add appsettings.json (carry over DataMode, BookingHoldMinutes, LoyaltyApiBaseUrl, BookingDatabase), a multi-stage Dockerfile, and a MIGRATION-NOTES.md at the repo root.
+          - Ensure ``dotnet build`` succeeds. Do not deploy anything.
+          "@
+          copilot -p $prompt --allow-all --disable-builtin-mcps --log-level error
 
-      # ---- Tier 3: always apply the curated, validated reference modernization IN PLACE ----
-      - name: Apply reference modernization (build-validated, in place)
+      # ---- Gate: did the agent produce a buildable net9.0 project? ----
+      - name: Verify agent result builds
+        id: verify
+        if: ${{ env.COPILOT_GITHUB_TOKEN != '' && steps.copilot.outcome == 'success' }}
+        continue-on-error: true
         shell: pwsh
         run: |
+          $csproj = Get-ChildItem $env:LEGACY_DIR -Filter *.csproj -Recurse | Select-Object -First 1
+          if (-not $csproj) { "ok=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append; Write-Warning "no csproj"; exit 0 }
+          $isModern = (Get-Content $csproj.FullName -Raw) -match [regex]::Escape($env:TARGET_FRAMEWORK)
+          if (-not $isModern) { "ok=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append; Write-Warning "not retargeted"; exit 0 }
+          dotnet restore $csproj.FullName
+          dotnet build $csproj.FullName --configuration Release --no-restore
+          if ($LASTEXITCODE -eq 0) {
+            "ok=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            Write-Host "Agent output builds — using the real Copilot modernization."
+          } else {
+            "ok=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            Write-Warning "Agent output did not build — will fall back to the reference."
+          }
+
+      # ---- Tier 3: FALLBACK — curated, build-validated reference modernization (in place) ----
+      # Runs only when the agent didn't run or didn't produce a buildable project. If the agent
+      # partially edited files, reset the legacy dir first so the reference applies cleanly.
+      - name: Apply reference modernization (fallback, in place)
+        if: ${{ steps.verify.outputs.ok != 'true' }}
+        shell: pwsh
+        run: |
+          Write-Host "Using the curated reference modernization (agent not used or output not buildable)."
+          git checkout -- $env:LEGACY_DIR 2>$null
+          git clean -fd $env:LEGACY_DIR 2>$null
+
           $ref = ".github/modernize/modern-reference"
           $legacy = $env:LEGACY_DIR
 
@@ -128,10 +171,10 @@ jobs:
       - name: Validate the modernized project builds on .NET 9
         shell: pwsh
         run: |
-          $csproj = Join-Path $env:LEGACY_DIR "BlueHorizon.LegacyBooking.csproj"
-          if (-not (Test-Path $csproj)) { throw "Modernized csproj not found at $csproj." }
-          dotnet restore $csproj
-          dotnet build $csproj --configuration Release --no-restore
+          $csproj = Get-ChildItem $env:LEGACY_DIR -Filter *.csproj -Recurse | Select-Object -First 1
+          if (-not $csproj) { throw "Modernized csproj not found under $env:LEGACY_DIR." }
+          dotnet restore $csproj.FullName
+          dotnet build $csproj.FullName --configuration Release --no-restore
 
       - name: Commit modernization
         shell: pwsh
@@ -148,11 +191,18 @@ jobs:
       - name: Open or update the pull request
         shell: pwsh
         run: |
+          $method = if ("${{ steps.verify.outputs.ok }}" -eq "true") {
+            "Produced by the **GitHub Copilot CLI running headlessly in this pipeline** (real agent)."
+          } else {
+            "Produced by the pipeline's **curated, build-validated reference** modernization (set the ``COPILOT_GITHUB_TOKEN`` secret to have the Copilot agent do it live)."
+          }
           $body = @"
           ## Modernize Blue Horizon Booking Service → .NET 9
 
           This PR upgrades the legacy **ASP.NET Web API on .NET Framework 4.8** to an
           **ASP.NET Core Web API on .NET 9**, preserving the sailings and bookings endpoints.
+
+          $method
 
           **Highlights**
           - SDK-style project + ``PackageReference`` (was ``packages.config``)
