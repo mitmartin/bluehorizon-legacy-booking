@@ -1,0 +1,30 @@
+## Ignore Visual Studio temporary files, build results, and user-specific files.
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+[Bb]in/
+[Oo]bj/
+packages/
+TestResults/
+
+*.nupkg
+*.snupkg
+
+_ReSharper*/
+*.DotSettings.user
+
+*.log
+
+# ASP.NET
+App_Data/
+
+# Modernization agent outputs can contain local machine paths; keep reports opt-in.
+.github/modernize/assessment/**/*.html
+.github/modernize/assessment/**/*.json

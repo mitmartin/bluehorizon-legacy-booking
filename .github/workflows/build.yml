@@ -1,0 +1,31 @@
+name: Build legacy .NET Framework service
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Restore and build .NET Framework 4.8
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup NuGet
+        uses: NuGet/setup-nuget@v2
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Restore packages.config dependencies
+        run: nuget restore .\BlueHorizon.LegacyBooking.sln -NonInteractive
+
+      - name: Build solution
+        run: msbuild .\BlueHorizon.LegacyBooking.sln /m /p:Configuration=Release /p:Platform="Any CPU" /p:RestorePackages=false
