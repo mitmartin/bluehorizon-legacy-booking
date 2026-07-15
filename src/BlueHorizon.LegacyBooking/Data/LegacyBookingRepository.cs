@@ -1,16 +1,19 @@
 using BlueHorizon.LegacyBooking.Models;
+using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Configuration;
 using System;
 using System.Collections.Generic;
-using System.Configuration;
 using System.Data;
-using System.Data.SqlClient;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace BlueHorizon.LegacyBooking.Data
 {
-    public class LegacyBookingRepository
+    public class LegacyBookingRepository : IBookingRepository
     {
-        private static readonly object SyncRoot = new object();
+        private static readonly SemaphoreSlim SyncRoot = new SemaphoreSlim(1, 1);
+
         private static readonly List<Sailing> Sailings = new List<Sailing>
         {
             new Sailing { Code = "BH-BAH-2026-07", ShipName = "Blue Horizon Voyager", Itinerary = "Bahamas Explorer", DeparturePort = "Miami", DepartureDate = new DateTime(2026, 7, 18), Nights = 4, StartingPrice = 799m, CabinsAvailable = 42 },
@@ -24,34 +27,41 @@ namespace BlueHorizon.LegacyBooking.Data
             new Booking { ConfirmationNumber = "BHZ10002", SailingCode = "BH-CAR-2026-08", GuestName = "Jordan Lee", Guests = 4, CabinClass = "Ocean View", Total = 5596m, Status = "Deposit Due", CreatedUtc = DateTime.UtcNow.AddDays(-3) }
         };
 
-        public IEnumerable<Sailing> GetSailings()
+        private readonly IConfiguration _configuration;
+
+        public LegacyBookingRepository(IConfiguration configuration)
         {
-            TryOpenConfiguredDatabase();
+            _configuration = configuration;
+        }
+
+        public async Task<IEnumerable<Sailing>> GetSailingsAsync()
+        {
+            await TryOpenConfiguredDatabaseAsync();
             return Sailings.OrderBy(s => s.DepartureDate).ToList();
         }
 
-        public Sailing GetSailing(string code)
+        public async Task<Sailing> GetSailingAsync(string code)
         {
-            TryOpenConfiguredDatabase();
+            await TryOpenConfiguredDatabaseAsync();
             return Sailings.FirstOrDefault(s => s.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
         }
 
-        public IEnumerable<Booking> GetBookings()
+        public async Task<IEnumerable<Booking>> GetBookingsAsync()
         {
-            TryOpenConfiguredDatabase();
+            await TryOpenConfiguredDatabaseAsync();
             return Bookings.OrderByDescending(b => b.CreatedUtc).ToList();
         }
 
-        public Booking GetBooking(string confirmationNumber)
+        public async Task<Booking> GetBookingAsync(string confirmationNumber)
         {
-            TryOpenConfiguredDatabase();
+            await TryOpenConfiguredDatabaseAsync();
             return Bookings.FirstOrDefault(b => b.ConfirmationNumber.Equals(confirmationNumber, StringComparison.OrdinalIgnoreCase));
         }
 
-        public Booking CreateBooking(BookingRequest request)
+        public async Task<Booking> CreateBookingAsync(BookingRequest request)
         {
-            TryOpenConfiguredDatabase();
-            var sailing = GetSailing(request.SailingCode);
+            await TryOpenConfiguredDatabaseAsync();
+            var sailing = await GetSailingAsync(request.SailingCode);
             if (sailing == null)
             {
                 throw new InvalidOperationException("The requested sailing does not exist.");
@@ -62,7 +72,8 @@ namespace BlueHorizon.LegacyBooking.Data
                 throw new InvalidOperationException("Not enough cabins remain for this sailing.");
             }
 
-            lock (SyncRoot)
+            await SyncRoot.WaitAsync();
+            try
             {
                 sailing.CabinsAvailable -= request.Guests;
                 var booking = new Booking
@@ -80,23 +91,27 @@ namespace BlueHorizon.LegacyBooking.Data
                 Bookings.Add(booking);
                 return booking;
             }
+            finally
+            {
+                SyncRoot.Release();
+            }
         }
 
-        private static void TryOpenConfiguredDatabase()
+        private async Task TryOpenConfiguredDatabaseAsync()
         {
-            var mode = ConfigurationManager.AppSettings["DataMode"];
+            var mode = _configuration["DataMode"];
             if (!string.Equals(mode, "SqlServer", StringComparison.OrdinalIgnoreCase))
             {
                 return;
             }
 
-            var connectionString = ConfigurationManager.ConnectionStrings["BookingDatabase"].ConnectionString;
+            var connectionString = _configuration.GetConnectionString("BookingDatabase");
             using (var connection = new SqlConnection(connectionString))
             using (var command = new SqlCommand("SELECT 1", connection))
             {
                 command.CommandType = CommandType.Text;
-                connection.Open();
-                command.ExecuteScalar();
+                await connection.OpenAsync();
+                await command.ExecuteScalarAsync();
             }
         }
     }
