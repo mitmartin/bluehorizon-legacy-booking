@@ -115,17 +115,17 @@ jobs:
           }
 
           $prompt = @"
-You are running in GitHub Actions on branch $env:PR_BRANCH. Modernize this repository from a legacy ASP.NET .NET Framework 4.8 Web API service to a modern $env:TARGET_FRAMEWORK ASP.NET Core Web API.
-
-Required changes:
-- Create an SDK-style ASP.NET Core project under src/BlueHorizon.Booking.Api.
-- Preserve the Blue Horizon Cruise Line fictional booking domain: sailings and bookings APIs.
-- Replace System.Web/Web.config/Newtonsoft/global.asax patterns with Program.cs, DI, options/configuration, async repository methods, minimal hosting, controllers, and System.Text.Json.
-- Add Dockerfile, .dockerignore, appsettings.json, appsettings.Development.json, and a GitHub Actions build path for dotnet restore/build of the modern app.
-- Keep the legacy project in place for before/after comparison unless it is impossible.
-- Validate with dotnet build for the modern project.
-- Do not deploy to Azure and do not hardcode secrets.
-"@
+          You are running in GitHub Actions on branch $env:PR_BRANCH. Modernize this repository from a legacy ASP.NET .NET Framework 4.8 Web API service to a modern $env:TARGET_FRAMEWORK ASP.NET Core Web API.
+          
+          Required changes:
+          - Create an SDK-style ASP.NET Core project under src/BlueHorizon.Booking.Api.
+          - Preserve the Blue Horizon Cruise Line fictional booking domain: sailings and bookings APIs.
+          - Replace System.Web/Web.config/Newtonsoft/global.asax patterns with Program.cs, DI, options/configuration, async repository methods, minimal hosting, controllers, and System.Text.Json.
+          - Add Dockerfile, .dockerignore, appsettings.json, appsettings.Development.json, and a GitHub Actions build path for dotnet restore/build of the modern app.
+          - Keep the legacy project in place for before/after comparison unless it is impossible.
+          - Validate with dotnet build for the modern project.
+          - Do not deploy to Azure and do not hardcode secrets.
+          "@
 
           copilot -p $prompt --allow-all --no-ask-user --output-format text --log-level warning
 
@@ -136,88 +136,88 @@ Required changes:
           Write-Warning "Modernize CLI and Copilot CLI did not complete. Creating a deterministic modernization scaffold so the demo still opens a visible PR."
           New-Item -ItemType Directory -Force -Path .\src\BlueHorizon.Booking.Api, .\.github\modernize\dotnet9-azure | Out-Null
           @'
-# Modernization fallback report
-
-The preview Modernize CLI and GitHub Copilot CLI fallback did not complete in this Actions run, so the workflow created this deterministic scaffold as a presenter-safe fallback.
-
-Next target state:
-- ASP.NET Core net9.0 API
-- SDK-style project
-- dependency injection
-- async repository
-- System.Text.Json
-- appsettings-based configuration
-- Dockerfile/container readiness
-
-Re-run this workflow after configuring the required Copilot/Modernize authentication secrets to let the agent perform a fuller code transformation.
-'@ | Set-Content -Path .\.github\modernize\dotnet9-azure\fallback-report.md -Encoding UTF8
+          # Modernization fallback report
+          
+          The preview Modernize CLI and GitHub Copilot CLI fallback did not complete in this Actions run, so the workflow created this deterministic scaffold as a presenter-safe fallback.
+          
+          Next target state:
+          - ASP.NET Core net9.0 API
+          - SDK-style project
+          - dependency injection
+          - async repository
+          - System.Text.Json
+          - appsettings-based configuration
+          - Dockerfile/container readiness
+          
+          Re-run this workflow after configuring the required Copilot/Modernize authentication secrets to let the agent perform a fuller code transformation.
+          '@ | Set-Content -Path .\.github\modernize\dotnet9-azure\fallback-report.md -Encoding UTF8
           @'
-<Project Sdk="Microsoft.NET.Sdk.Web">
-  <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
-  </PropertyGroup>
-</Project>
-'@ | Set-Content -Path .\src\BlueHorizon.Booking.Api\BlueHorizon.Booking.Api.csproj -Encoding UTF8
+          <Project Sdk="Microsoft.NET.Sdk.Web">
+            <PropertyGroup>
+              <TargetFramework>net9.0</TargetFramework>
+              <Nullable>enable</Nullable>
+              <ImplicitUsings>enable</ImplicitUsings>
+            </PropertyGroup>
+          </Project>
+          '@ | Set-Content -Path .\src\BlueHorizon.Booking.Api\BlueHorizon.Booking.Api.csproj -Encoding UTF8
           @'
-var builder = WebApplication.CreateBuilder(args);
-builder.Services.AddSingleton<BookingRepository>();
-
-var app = builder.Build();
-
-app.MapGet("/api/sailings", async (BookingRepository repository) =>
-    Results.Ok(await repository.GetSailingsAsync()));
-
-app.MapGet("/api/bookings", async (BookingRepository repository) =>
-    Results.Ok(await repository.GetBookingsAsync()));
-
-app.MapPost("/api/bookings", async (BookingRepository repository, BookingRequest request) =>
-{
-    var booking = await repository.CreateBookingAsync(request);
-    return Results.Created($"/api/bookings/{booking.ConfirmationNumber}", booking);
-});
-
-app.Run();
-
-public sealed record Sailing(string Code, string ShipName, string Itinerary, string DeparturePort, DateOnly DepartureDate, int Nights, decimal StartingPrice, int CabinsAvailable);
-public sealed record Booking(string ConfirmationNumber, string SailingCode, string GuestName, int Guests, string CabinClass, decimal Total, string Status, DateTimeOffset CreatedUtc);
-public sealed record BookingRequest(string SailingCode, string GuestName, int Guests, string? CabinClass);
-
-public sealed class BookingRepository
-{
-    private readonly List<Sailing> _sailings =
-    [
-        new("BH-BAH-2026-07", "Blue Horizon Voyager", "Bahamas Explorer", "Miami", new DateOnly(2026, 7, 18), 4, 799m, 42),
-        new("BH-CAR-2026-08", "Blue Horizon Odyssey", "Eastern Caribbean", "Port Canaveral", new DateOnly(2026, 8, 9), 7, 1399m, 27)
-    ];
-
-    private readonly List<Booking> _bookings = [];
-
-    public Task<IReadOnlyCollection<Sailing>> GetSailingsAsync() => Task.FromResult<IReadOnlyCollection<Sailing>>(_sailings);
-    public Task<IReadOnlyCollection<Booking>> GetBookingsAsync() => Task.FromResult<IReadOnlyCollection<Booking>>(_bookings);
-
-    public Task<Booking> CreateBookingAsync(BookingRequest request)
-    {
-        var sailing = _sailings.Single(s => s.Code.Equals(request.SailingCode, StringComparison.OrdinalIgnoreCase));
-        var booking = new Booking($"BHZ{DateTimeOffset.UtcNow.Ticks % 100000000}", sailing.Code, request.GuestName, request.Guests, request.CabinClass ?? "Inside", sailing.StartingPrice * request.Guests, "Confirmed", DateTimeOffset.UtcNow);
-        _bookings.Add(booking);
-        return Task.FromResult(booking);
-    }
-}
-'@ | Set-Content -Path .\src\BlueHorizon.Booking.Api\Program.cs -Encoding UTF8
+          var builder = WebApplication.CreateBuilder(args);
+          builder.Services.AddSingleton<BookingRepository>();
+          
+          var app = builder.Build();
+          
+          app.MapGet("/api/sailings", async (BookingRepository repository) =>
+              Results.Ok(await repository.GetSailingsAsync()));
+          
+          app.MapGet("/api/bookings", async (BookingRepository repository) =>
+              Results.Ok(await repository.GetBookingsAsync()));
+          
+          app.MapPost("/api/bookings", async (BookingRepository repository, BookingRequest request) =>
+          {
+              var booking = await repository.CreateBookingAsync(request);
+              return Results.Created($"/api/bookings/{booking.ConfirmationNumber}", booking);
+          });
+          
+          app.Run();
+          
+          public sealed record Sailing(string Code, string ShipName, string Itinerary, string DeparturePort, DateOnly DepartureDate, int Nights, decimal StartingPrice, int CabinsAvailable);
+          public sealed record Booking(string ConfirmationNumber, string SailingCode, string GuestName, int Guests, string CabinClass, decimal Total, string Status, DateTimeOffset CreatedUtc);
+          public sealed record BookingRequest(string SailingCode, string GuestName, int Guests, string? CabinClass);
+          
+          public sealed class BookingRepository
+          {
+              private readonly List<Sailing> _sailings =
+              [
+                  new("BH-BAH-2026-07", "Blue Horizon Voyager", "Bahamas Explorer", "Miami", new DateOnly(2026, 7, 18), 4, 799m, 42),
+                  new("BH-CAR-2026-08", "Blue Horizon Odyssey", "Eastern Caribbean", "Port Canaveral", new DateOnly(2026, 8, 9), 7, 1399m, 27)
+              ];
+          
+              private readonly List<Booking> _bookings = [];
+          
+              public Task<IReadOnlyCollection<Sailing>> GetSailingsAsync() => Task.FromResult<IReadOnlyCollection<Sailing>>(_sailings);
+              public Task<IReadOnlyCollection<Booking>> GetBookingsAsync() => Task.FromResult<IReadOnlyCollection<Booking>>(_bookings);
+          
+              public Task<Booking> CreateBookingAsync(BookingRequest request)
+              {
+                  var sailing = _sailings.Single(s => s.Code.Equals(request.SailingCode, StringComparison.OrdinalIgnoreCase));
+                  var booking = new Booking($"BHZ{DateTimeOffset.UtcNow.Ticks % 100000000}", sailing.Code, request.GuestName, request.Guests, request.CabinClass ?? "Inside", sailing.StartingPrice * request.Guests, "Confirmed", DateTimeOffset.UtcNow);
+                  _bookings.Add(booking);
+                  return Task.FromResult(booking);
+              }
+          }
+          '@ | Set-Content -Path .\src\BlueHorizon.Booking.Api\Program.cs -Encoding UTF8
           @'
-FROM mcr.microsoft.com/dotnet/aspnet:9.0 AS runtime
-WORKDIR /app
-COPY publish/ ./
-ENTRYPOINT ["dotnet", "BlueHorizon.Booking.Api.dll"]
-'@ | Set-Content -Path .\src\BlueHorizon.Booking.Api\Dockerfile -Encoding UTF8
+          FROM mcr.microsoft.com/dotnet/aspnet:9.0 AS runtime
+          WORKDIR /app
+          COPY publish/ ./
+          ENTRYPOINT ["dotnet", "BlueHorizon.Booking.Api.dll"]
+          '@ | Set-Content -Path .\src\BlueHorizon.Booking.Api\Dockerfile -Encoding UTF8
           @'
-bin/
-obj/
-.git/
-.github/
-'@ | Set-Content -Path .\src\BlueHorizon.Booking.Api\.dockerignore -Encoding UTF8
+          bin/
+          obj/
+          .git/
+          .github/
+          '@ | Set-Content -Path .\src\BlueHorizon.Booking.Api\.dockerignore -Encoding UTF8
 
       - name: Validate modern project when present
         shell: pwsh
@@ -236,16 +236,16 @@ obj/
         run: |
           New-Item -ItemType Directory -Force -Path .\.github\modernize | Out-Null
           @"
-# Modernization run summary
-
-- Target framework: $env:TARGET_FRAMEWORK
-- Modernize CLI outcome: ${{ steps.modernize_cli.outcome }}
-- Copilot CLI install outcome: ${{ steps.copilot_cli.outcome }}
-- Copilot CLI modernization outcome: ${{ steps.copilot_modernize.outcome }}
-- Branch: $env:PR_BRANCH
-
-This workflow intentionally keeps all generated changes reviewable in a pull request.
-"@ | Set-Content -Path .\.github\modernize\run-summary.md -Encoding UTF8
+          # Modernization run summary
+          
+          - Target framework: $env:TARGET_FRAMEWORK
+          - Modernize CLI outcome: ${{ steps.modernize_cli.outcome }}
+          - Copilot CLI install outcome: ${{ steps.copilot_cli.outcome }}
+          - Copilot CLI modernization outcome: ${{ steps.copilot_modernize.outcome }}
+          - Branch: $env:PR_BRANCH
+          
+          This workflow intentionally keeps all generated changes reviewable in a pull request.
+          "@ | Set-Content -Path .\.github\modernize\run-summary.md -Encoding UTF8
 
       - name: Commit generated modernization changes
         shell: pwsh
@@ -262,17 +262,17 @@ This workflow intentionally keeps all generated changes reviewable in a pull req
         shell: pwsh
         run: |
           $body = @"
-## Summary
-
-This PR was generated by the headless modernization workflow for the Blue Horizon legacy booking service.
-
-It demonstrates the GitHub Copilot app modernization story:
-1. Try the public-preview Modernize CLI for assess/plan/execute.
-2. Fall back to GitHub Copilot CLI non-interactive mode (`copilot -p ... --allow-all`) when preview CLI setup is unavailable.
-3. Create a deterministic scaffold if neither agent path is available, so the demo still produces visible reviewable output.
-
-No Azure deployment is performed.
-"@
+          ## Summary
+          
+          This PR was generated by the headless modernization workflow for the Blue Horizon legacy booking service.
+          
+          It demonstrates the GitHub Copilot app modernization story:
+          1. Try the public-preview Modernize CLI for assess/plan/execute.
+          2. Fall back to GitHub Copilot CLI non-interactive mode (`copilot -p ... --allow-all`) when preview CLI setup is unavailable.
+          3. Create a deterministic scaffold if neither agent path is available, so the demo still produces visible reviewable output.
+          
+          No Azure deployment is performed.
+          "@
           $existing = gh pr list --head $env:PR_BRANCH --json number --jq '.[0].number'
           if ($existing) {
             gh pr edit $existing --title "Modernize Blue Horizon Booking Service to .NET 9 + Azure-ready API" --body $body
