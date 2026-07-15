@@ -1,26 +1,31 @@
 using BlueHorizon.LegacyBooking.Data;
-using BlueHorizon.LegacyBooking.Models;
-using System.Collections.Generic;
-using System.Web.Http;
+using Microsoft.AspNetCore.Mvc;
+using System.Threading.Tasks;
 
 namespace BlueHorizon.LegacyBooking.Controllers
 {
-    public class SailingsController : ApiController
+    [ApiController]
+    [Route("api/sailings")]
+    public class SailingsController : ControllerBase
     {
-        private readonly LegacyBookingRepository _repository = new LegacyBookingRepository();
+        private readonly IBookingRepository _repository;
 
-        [HttpGet]
-        [Route("api/sailings")]
-        public IEnumerable<Sailing> Get()
+        public SailingsController(IBookingRepository repository)
         {
-            return _repository.GetSailings();
+            _repository = repository;
         }
 
         [HttpGet]
-        [Route("api/sailings/{code}")]
-        public IHttpActionResult Get(string code)
+        public async Task<IActionResult> Get()
         {
-            var sailing = _repository.GetSailing(code);
+            var sailings = await _repository.GetSailingsAsync();
+            return Ok(sailings);
+        }
+
+        [HttpGet("{code}")]
+        public async Task<IActionResult> Get(string code)
+        {
+            var sailing = await _repository.GetSailingAsync(code);
             if (sailing == null)
             {
                 return NotFound();
