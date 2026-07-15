@@ -1,32 +1,33 @@
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 using BlueHorizon.LegacyBooking.Data;
 using BlueHorizon.LegacyBooking.Models;
-using System.Collections.Generic;
-using System.Web.Http;
+using Microsoft.AspNetCore.Mvc;
 
 namespace BlueHorizon.LegacyBooking.Controllers
 {
-    public class SailingsController : ApiController
+    // MODERNIZED from System.Web.Http.ApiController:
+    //  - ControllerBase + [ApiController] + attribute routing (was ApiController with [Route])
+    //  - constructor-injected IBookingRepository (was newed-up per request)
+    //  - async actions
+    [ApiController]
+    [Route("api/sailings")]
+    public sealed class SailingsController : ControllerBase
     {
-        private readonly LegacyBookingRepository _repository = new LegacyBookingRepository();
+        private readonly IBookingRepository _repository;
+
+        public SailingsController(IBookingRepository repository) => _repository = repository;
 
         [HttpGet]
-        [Route("api/sailings")]
-        public IEnumerable<Sailing> Get()
-        {
-            return _repository.GetSailings();
-        }
+        public async Task<ActionResult<IReadOnlyList<Sailing>>> Get(CancellationToken ct)
+            => Ok(await _repository.GetSailingsAsync(ct));
 
-        [HttpGet]
-        [Route("api/sailings/{code}")]
-        public IHttpActionResult Get(string code)
+        [HttpGet("{code}")]
+        public async Task<ActionResult<Sailing>> Get(string code, CancellationToken ct)
         {
-            var sailing = _repository.GetSailing(code);
-            if (sailing == null)
-            {
-                return NotFound();
-            }
-
-            return Ok(sailing);
+            var sailing = await _repository.GetSailingAsync(code, ct);
+            return sailing is null ? NotFound() : Ok(sailing);
         }
     }
 }
